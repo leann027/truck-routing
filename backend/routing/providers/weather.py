@@ -1,0 +1,46 @@
+import json
+from datetime import datetime, timezone
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from . import ProviderError
+
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+TIMEOUT_S = 15
+
+
+def forecast(cells, start, end):
+    """{cell: {UTC hour: (wind mph, rain + showers in/h, snowfall in/h)}} for each (lat, lon) cell."""
+    form = {
+        "latitude": ",".join(str(lat) for lat, _ in cells),
+        "longitude": ",".join(str(lon) for _, lon in cells),
+        "hourly": "wind_speed_10m,rain,showers,snowfall",
+        "wind_speed_unit": "mph",
+        "precipitation_unit": "inch",
+        "timezone": "GMT",
+        "start_hour": _utc_hour(start),
+        "end_hour": _utc_hour(end),
+    }
+    try:
+        with urlopen(Request(FORECAST_URL, data=urlencode(form).encode()), timeout=TIMEOUT_S) as response:
+            answers = json.load(response)
+    except (URLError, TimeoutError) as error:  # HTTPError is a URLError
+        raise ProviderError("The weather service is not answering right now, try again in a minute") from error
+    if isinstance(answers, dict):  # a single point comes back as an object, not a list
+        answers = [answers]
+    # Open-Meteo snaps each point to its grid, so answers are matched to cells by order, not coordinates.
+    return {cell: _hours(answer["hourly"]) for cell, answer in zip(cells, answers)}
+
+
+def _hours(hourly):
+    return {
+        datetime.fromisoformat(time).replace(tzinfo=timezone.utc): (wind, rain + showers, snow)
+        for time, wind, rain, showers, snow in zip(
+            hourly["time"], hourly["wind_speed_10m"], hourly["rain"], hourly["showers"], hourly["snowfall"]
+        )
+    }
+
+
+def _utc_hour(moment):
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
