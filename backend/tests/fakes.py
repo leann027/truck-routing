@@ -1,6 +1,8 @@
 import io
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import parse_qs
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -29,3 +31,26 @@ class FailingBody(io.BytesIO):
 
     def read(self, *args):
         raise self.error
+
+
+def fake_open_meteo(weather, calls):
+    """Answers like Open-Meteo from weather(lat, lon, utc_hour) -> (wind mph, rain in/h, snow in/h); records forms."""
+
+    def urlopen(request, timeout=None):
+        form = parse_qs(request.data.decode())
+        calls.append(form)
+        start, end = (datetime.fromisoformat(form[key][0]).replace(minute=0) for key in ("start_hour", "end_hour"))
+        hours = [start + timedelta(hours=h) for h in range(int((end - start) / timedelta(hours=1)) + 1)]
+        answers = []
+        for lat, lon in zip(form["latitude"][0].split(","), form["longitude"][0].split(",")):
+            values = [weather(float(lat), float(lon), hour.replace(tzinfo=timezone.utc)) for hour in hours]
+            answers.append({"hourly": {
+                "time": [hour.strftime("%Y-%m-%dT%H:%M") for hour in hours],
+                "wind_speed_10m": [wind for wind, _, _ in values],
+                "rain": [rain for _, rain, _ in values],
+                "showers": [0.0] * len(hours),
+                "snowfall": [snow for _, _, snow in values],
+            }})
+        return io.BytesIO(json.dumps(answers if len(answers) > 1 else answers[0]).encode())
+
+    return urlopen

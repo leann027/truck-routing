@@ -22,6 +22,7 @@ class Route(NamedTuple):
     duration_s: int
     points: list  # (lat, lon) along the road
     cum_seconds: list  # elapsed seconds at each point
+    polyline: str  # HERE flexible polyline, decoded by the map in the browser
 
 
 class Place(NamedTuple):
@@ -92,4 +93,4 @@ def _route(section):
             done_mi += leg
             cum_seconds[i] = elapsed + span["duration"] * (done_mi / span_mi if span_mi else 1)
         elapsed += span["duration"]
-    return Route(section["summary"]["duration"], points, cum_seconds)
+    return Route(section["summary"]["duration"], points, cum_seconds, section["polyline"])
