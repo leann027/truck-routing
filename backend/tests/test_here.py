@@ -1,3 +1,5 @@
+import http.client
+import io
 import json
 from datetime import datetime
 from urllib.error import HTTPError, URLError
@@ -6,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from fakes import FIXTURES, fake_urlopen
+from fakes import FIXTURES, FailingBody, fake_urlopen
 from routing.providers import ProviderError, here
 
 CHICAGO = (41.88425, -87.63245)
@@ -21,7 +23,9 @@ def test_geocode_returns_position_label_and_time_zone(monkeypatch):
     place = here.geocode("Chicago")
 
     assert place == (41.88425, -87.63245, "Chicago, IL, United States", "America/Chicago")
-    assert parse_qs(urlparse(calls[0]).query)["show"] == ["tz"]
+    params = parse_qs(urlparse(calls[0]).query)
+    assert params["q"] == ["Chicago"]
+    assert params["show"] == ["tz"]
 
 
 def test_geocode_without_results_raises_provider_error(monkeypatch):
@@ -126,12 +130,15 @@ def test_fewer_than_three_routes_triggers_one_toll_free_request_without_duplicat
     assert parse_qs(urlparse(calls[1]).query)["avoid[features]"] == ["tollRoad"]
 
 
-def test_no_truck_route_at_all_raises_provider_error(monkeypatch):
+def test_no_truck_route_at_all_raises_provider_error_without_a_toll_free_request(monkeypatch):
+    # Avoiding tolls only narrows the search: if no route exists, a toll-free one cannot either.
     no_routes = {"routes": []}
-    monkeypatch.setattr(here, "urlopen", fake_urlopen(no_routes, no_routes, calls=[]))
+    calls = []
+    monkeypatch.setattr(here, "urlopen", fake_urlopen(no_routes, no_routes, calls=calls))
 
     with pytest.raises(ProviderError, match="No truck route"):
         here.routes(CHICAGO, DENVER, MONDAY_8AM_CHICAGO, load_lb=45_000)
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("failure", [
@@ -150,3 +157,42 @@ def test_a_failed_request_raises_provider_error_without_the_key(monkeypatch, fai
     with pytest.raises(ProviderError) as error:
         here.geocode("Chicago")
     assert "secret-key" not in str(error.value)
+
+
+@pytest.mark.parametrize("body", [
+    io.BytesIO(b"<html>502 Bad Gateway</html>"),  # a proxy answering 200 with HTML
+    FailingBody(ConnectionResetError("Connection reset by peer")),
+    FailingBody(http.client.IncompleteRead(b'{"items": [')),
+])
+def test_a_response_that_cannot_be_read_as_json_raises_provider_error(monkeypatch, body):
+    monkeypatch.setattr(here, "urlopen", lambda url, timeout=None: body)
+
+    with pytest.raises(ProviderError):
+        here.geocode("Chicago")
+
+
+def test_a_failed_toll_free_request_keeps_the_routes_already_found(monkeypatch):
+    a, b, _ = json.loads((FIXTURES / "here_routes_chicago_denver.json").read_text())["routes"]
+    serve_two_routes = fake_urlopen({"routes": [a, b]}, calls=[])
+    answers = iter([serve_two_routes, HTTPError("https://router.hereapi.com/v8/routes", 429, "Too Many", {}, None)])
+
+    def urlopen(url, timeout=None):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(url, timeout)
+
+    monkeypatch.setattr(here, "urlopen", urlopen)
+
+    found = here.routes(CHICAGO, DENVER, MONDAY_8AM_CHICAGO, load_lb=45_000)
+
+    assert [route.duration_s for route in found] == [53177, 61515]
+
+
+def test_the_toll_free_request_does_not_add_the_same_route_twice(monkeypatch):
+    a, b, _ = json.loads((FIXTURES / "here_routes_chicago_denver.json").read_text())["routes"]
+    monkeypatch.setattr(here, "urlopen", fake_urlopen({"routes": [a]}, {"routes": [b, b]}, calls=[]))
+
+    found = here.routes(CHICAGO, DENVER, MONDAY_8AM_CHICAGO, load_lb=45_000)
+
+    assert [route.duration_s for route in found] == [53177, 61515]

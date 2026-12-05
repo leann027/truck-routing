@@ -1,9 +1,10 @@
+import http.client
 import json
 from datetime import datetime, timezone
-from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from ..checkpoints import nearest_hour
 from . import ProviderError
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -20,12 +21,13 @@ def forecast(cells, start, end):
         "precipitation_unit": "inch",
         "timezone": "GMT",
         "start_hour": _utc_hour(start),
-        "end_hour": _utc_hour(end),
+        "end_hour": _utc_hour(nearest_hour(end)),  # the last ETA reads its nearest hour, maybe the next one
     }
     try:
         with urlopen(Request(FORECAST_URL, data=urlencode(form).encode()), timeout=TIMEOUT_S) as response:
             answers = json.load(response)
-    except (URLError, TimeoutError) as error:  # HTTPError is a URLError
+    # OSError: URLError, HTTPError, timeouts, resets; ValueError: a body that is not JSON.
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise ProviderError("The weather service is not answering right now, try again in a minute") from error
     if isinstance(answers, dict):  # a single point comes back as an object, not a list
         answers = [answers]
