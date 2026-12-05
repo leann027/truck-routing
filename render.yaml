@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: truck-routing
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: uv sync --frozen --no-dev
+    startCommand: uv run --no-dev gunicorn config.wsgi
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: HERE_API_KEY
+        sync: false
