@@ -19,11 +19,15 @@ class InvalidTrip(ValueError):
 
 def plan(origin, destination, departure, load_lb, interval_mi, now):
     start, end = here.geocode(origin), here.geocode(destination)
+    if start[:2] == end[:2]:  # different words, one place ("Chicago" and "Chicago, IL")
+        raise InvalidTrip("Origin and destination are the same place")
     departure = departure.replace(tzinfo=ZoneInfo(start.tz))  # the driver enters local time at the origin
     # Checked here because only the origin's time zone makes "now" comparable; the driver types whole minutes.
     if not now.replace(second=0, microsecond=0) <= departure <= now + timedelta(days=MAX_DAYS_AHEAD):
         raise InvalidTrip(f"Departure must be between now and {MAX_DAYS_AHEAD} days ahead, local time at the origin")
     found = here.routes(start[:2], end[:2], departure, load_lb)
+    # From here on, UTC: adding hours to a zoned time moves the wall clock, which is off by 1 h across DST.
+    departure = departure.astimezone(timezone.utc)
     checkpoints = [build_checkpoints(route.points, route.cum_seconds, interval_mi, departure) for route in found]
     cells = sorted({_cell(c) for route in checkpoints for c in route})
     last_eta = max(route[-1].eta for route in checkpoints)
@@ -49,7 +53,7 @@ def plan(origin, destination, departure, load_lb, interval_mi, now):
 
 def _heatmap(cells, hourly, departure, load_lb):
     """GeoJSON points with flat h0..h48 risk levels, so the map's slider only swaps which property it reads."""
-    hours = [nearest_hour(departure.astimezone(timezone.utc) + timedelta(hours=h)) for h in range(SLIDER_HOURS + 1)]
+    hours = [nearest_hour(departure + timedelta(hours=h)) for h in range(SLIDER_HOURS + 1)]
     return {
         "type": "FeatureCollection",
         "features": [

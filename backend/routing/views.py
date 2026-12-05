@@ -11,6 +11,7 @@ from routing.providers import ProviderError
 FIELDS = ("origin", "destination", "departure", "load_lb", "interval_mi")
 INTERVALS_MI = (10, 25, 50)
 MAX_LOAD_LB = 80_000
+MAX_PLACE_CHARS = 200  # longer is not an address: it would go to HERE and come back in error messages
 
 
 @csrf_exempt  # no cookies, session or login: there is nothing for a cross-site request to ride on
@@ -37,6 +38,8 @@ def _trip(raw):
     origin, destination = body["origin"], body["destination"]
     if not (isinstance(origin, str) and isinstance(destination, str) and origin.strip() and destination.strip()):
         raise InvalidTrip("Origin and destination must be place names")
+    if max(len(origin), len(destination)) > MAX_PLACE_CHARS:
+        raise InvalidTrip(f"Origin and destination must be at most {MAX_PLACE_CHARS} characters")
     if origin.strip().lower() == destination.strip().lower():
         raise InvalidTrip("Origin and destination must be different places")
     try:

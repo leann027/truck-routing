@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from fakes import FIXTURES, calm, fake_open_meteo, serve_chicago_denver
+from fakes import FIXTURES, HERE_CHICAGO_DENVER, calm, fake_open_meteo, fake_urlopen, serve_chicago_denver
 from routing import plan as planner
 from routing.providers import here, weather
 
@@ -127,3 +127,57 @@ def test_the_heatmap_has_every_weather_cell_with_its_risk_for_each_slider_hour(m
     assert {tuple(f["geometry"]["coordinates"]) for f in heatmap["features"]} == requested  # [lon, lat]
     for feature in heatmap["features"]:
         assert feature["properties"] == {f"h{hour}": 4 if hour == 5 else 0 for hour in range(49)}
+
+
+def test_times_are_elapsed_time_across_a_daylight_saving_change(monkeypatch):
+    serve_chicago_denver(monkeypatch)
+    spring_forward_eve = datetime(2027, 3, 14, 0, 0)  # Chicago skips 02:00-03:00 that night; 00:00 CST is 06:00Z
+
+    result = planner.plan("Chicago", "Denver", spring_forward_eve, load_lb=45_000, interval_mi=50,
+                          now=datetime(2027, 3, 10, tzinfo=timezone.utc))
+
+    # 06:00Z + 53,177 s (14 h 46 min 17 s) of driving, whatever the clocks do on the way.
+    assert result["routes"][0]["checkpoints"][-1]["eta"] == "2027-03-14T20:46:17+00:00"
+    assert len(result["heatmap"]["features"][0]["properties"]) == 49
+
+
+def test_an_origin_in_a_half_hour_time_zone_reads_whole_utc_forecast_hours(monkeypatch):
+    origin = json.loads((FIXTURES / "here_geocode_chicago.json").read_text())
+    origin["items"][0]["timeZone"]["name"] = "Asia/Kolkata"  # UTC+05:30
+    monkeypatch.setattr(here, "urlopen", fake_urlopen(origin, *HERE_CHICAGO_DENVER[1:], calls=[]))
+    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(calm, calls=[]))
+
+    result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
+
+    assert result["routes"][0]["checkpoints"][0]["eta"] == "2026-12-07T02:30:00+00:00"  # 08:00 IST
+    assert len(result["heatmap"]["features"][0]["properties"]) == 49
+
+
+def test_a_storm_on_the_fastest_route_recommends_the_next_safest_one(monkeypatch):
+    serve_chicago_denver(monkeypatch)
+    only_on_route_1 = (40.7, -99.2)  # I-80 in Nebraska: found once in the recorded routes, not on routes 2 and 3
+    storm = lambda lat, lon, hour: (60.0, 0.0, 0.0) if (lat, lon) == only_on_route_1 else (0.0, 0.0, 0.0)  # noqa: E731
+    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(storm, calls=[]))
+
+    result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
+
+    assert result["routes"][0]["miles_by_level"]["no_travel"] > 0
+    assert result["recommended"] == 1  # no No Travel miles, and faster than route 3 (61,515 s vs 66,945 s)
+    assert result["postpone"] is False
+
+
+def test_each_heatmap_cell_reads_its_own_forecast_with_the_load_rules(monkeypatch):
+    serve_chicago_denver(monkeypatch)
+    denver, at_5h = (39.7, -105.0), datetime(2026, 12, 7, 19, tzinfo=timezone.utc)
+
+    def windy(lat, lon, hour):
+        return (40.0, 0.0, 0.0) if ((lat, lon), hour) == (denver, at_5h) else (0.0, 0.0, 0.0)
+
+    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(windy, calls=[]))
+
+    heatmap = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)["heatmap"]
+
+    for feature in heatmap["features"]:
+        is_denver = tuple(feature["geometry"]["coordinates"]) == (denver[1], denver[0])
+        # 40 mph is High by the table; with more than 40,000 lb of load it is at least Severe (3).
+        assert feature["properties"]["h5"] == (3 if is_denver else 0)

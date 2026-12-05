@@ -46,6 +46,7 @@ def test_a_valid_trip_returns_the_plan(chicago_denver):
     (trip(interval_mi=15), "interval"),
     (trip(origin=" chicago ", destination="Chicago"), "different"),
     (trip(departure="next monday"), "Departure"),
+    (trip(origin="A" * 201), "200"),  # never sent to HERE nor echoed back in an error
 ])
 def test_an_invalid_trip_is_rejected_before_calling_any_provider(body, word):
     # No provider is faked here: a call to HERE or Open-Meteo would fail the test (see conftest).
@@ -55,7 +56,7 @@ def test_an_invalid_trip_is_rejected_before_calling_any_provider(body, word):
     assert word in response.json()["error"]
 
 
-@pytest.mark.parametrize("days_ahead", [-1, 15])
+@pytest.mark.parametrize("days_ahead", [-2, 16])  # a day of margin: the host's date may differ from Chicago's
 def test_a_departure_outside_now_to_14_days_ahead_is_rejected(chicago_denver, days_ahead):
     departure = datetime.combine(date.today() + timedelta(days=days_ahead), time(8, 0))
 
@@ -78,3 +79,13 @@ def test_only_post_is_allowed():
     response = Client().get("/api/plan")
 
     assert response.status_code == 405
+
+
+def test_two_names_for_the_same_place_are_rejected(monkeypatch):
+    chicago = "here_geocode_chicago.json"
+    monkeypatch.setattr(here, "urlopen", fake_urlopen(chicago, chicago, calls=[]))  # no routing answer to give
+
+    response = post_plan(trip(origin="Chicago", destination="Chicago, IL"))
+
+    assert response.status_code == 400
+    assert "same place" in response.json()["error"]
