@@ -1,0 +1,89 @@
+"""Builds a trip plan: places, routes, checkpoints. Calls the providers; the rules live in the pure modules."""
+
+from datetime import timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from routing.checkpoints import build_checkpoints, nearest_hour
+from routing.providers import here, weather
+from routing.recommend import recommend, summarize
+from routing.risk import Level, classify
+
+SLIDER_HOURS = 48  # the heatmap slider shows 0..48 h after departure
+SLIDER = timedelta(hours=SLIDER_HOURS)
+MAX_DAYS_AHEAD = 14
+
+
+class InvalidTrip(ValueError):
+    """The request cannot describe a trip; the message tells the user what to fix."""
+
+
+def plan(origin, destination, departure, load_lb, interval_mi, now):
+    start, end = here.geocode(origin), here.geocode(destination)
+    if start[:2] == end[:2]:  # different words, one place ("Chicago" and "Chicago, IL")
+        raise InvalidTrip("Origin and destination are the same place")
+    departure = departure.replace(tzinfo=ZoneInfo(start.tz))  # the driver enters local time at the origin
+    # Checked here because only the origin's time zone makes "now" comparable; the driver types whole minutes.
+    if not now.replace(second=0, microsecond=0) <= departure <= now + timedelta(days=MAX_DAYS_AHEAD):
+        raise InvalidTrip(f"Departure must be between now and {MAX_DAYS_AHEAD} days ahead, local time at the origin")
+    found = here.routes(start[:2], end[:2], departure, load_lb)
+    # From here on, UTC: adding hours to a zoned time moves the wall clock, which is off by 1 h across DST.
+    departure = departure.astimezone(timezone.utc)
+    checkpoints = [build_checkpoints(route.points, route.cum_seconds, interval_mi, departure) for route in found]
+    cells = sorted({_cell(c) for route in checkpoints for c in route})
+    last_eta = max(route[-1].eta for route in checkpoints)
+    hourly = weather.forecast(cells, departure, max(last_eta, departure + SLIDER))
+    routes, summaries = [], []
+    for route, route_checkpoints in zip(found, checkpoints):
+        points = [_checkpoint(c, hourly, load_lb) for c in route_checkpoints]
+        summary = summarize([(p["level"], p["miles_covered"]) for p in points], route.duration_s)
+        summaries.append(summary)
+        routes.append({
+            "polyline": route.polyline,
+            "duration_s": route.duration_s,
+            "avg_risk": summary.avg_risk,
+            "miles_by_level": {level.name.lower(): miles for level, miles in summary.miles_by_level.items()},
+            "checkpoints": points,
+        })
+    best = recommend(summaries)
+    # The recommended route is the safest one: No Travel miles there mean every route has them.
+    postpone = summaries[best].miles_by_level[Level.NO_TRAVEL] > 0
+    heatmap = _heatmap(cells, hourly, departure, load_lb)
+    return {"routes": routes, "recommended": best, "postpone": postpone, "heatmap": heatmap}
+
+
+def _heatmap(cells, hourly, departure, load_lb):
+    """GeoJSON points with flat h0..h48 risk levels, so the map's slider only swaps which property it reads."""
+    hours = [nearest_hour(departure + timedelta(hours=h)) for h in range(SLIDER_HOURS + 1)]
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "properties": {f"h{h}": classify(*hourly[(lat, lon)][hour], load_lb) for h, hour in enumerate(hours)},
+            }
+            for lat, lon in cells
+        ],
+    }
+
+
+def _checkpoint(checkpoint, hourly, load_lb):
+    """A checkpoint as JSON, classified with the forecast for the hour nearest its ETA (not the departure)."""
+    eta = checkpoint.eta.astimezone(timezone.utc)
+    wind, rain, snow = hourly[_cell(checkpoint)][nearest_hour(eta)]
+    return {
+        "mile": checkpoint.mile,
+        "lat": checkpoint.lat,
+        "lon": checkpoint.lon,
+        "eta": eta.isoformat(timespec="seconds"),
+        "miles_covered": checkpoint.miles_covered,
+        "wind_mph": wind,
+        "rain_in": rain,
+        "snow_in": snow,
+        "level": classify(wind, rain, snow, load_lb),
+    }
+
+
+def _cell(checkpoint):
+    """Weather is fetched per 0.1 degree cell (about 7 mi): nearby checkpoints share one forecast."""
+    return round(checkpoint.lat, 1), round(checkpoint.lon, 1)
