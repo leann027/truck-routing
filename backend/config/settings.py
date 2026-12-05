@@ -11,6 +11,8 @@ load_dotenv(BASE_DIR.parent / ".env")  # never overrides variables already set b
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()]
+if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):  # set by Render to the service's onrender.com host
+    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
