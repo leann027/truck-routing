@@ -1,6 +1,13 @@
+import os
+
+import django
 import pytest
 
-from routing.providers import here, weather
+os.environ.setdefault("DJANGO_SECRET_KEY", "test-only")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+django.setup()
+
+from routing.providers import here, weather  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
