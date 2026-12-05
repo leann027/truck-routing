@@ -1,7 +1,7 @@
+import http.client
 import json
 import os
 from typing import NamedTuple
-from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -36,7 +36,8 @@ def _get(url, params):
     try:
         with urlopen(f"{url}?{query}", timeout=TIMEOUT_S) as response:
             return json.load(response)
-    except (URLError, TimeoutError) as error:  # HTTPError is a URLError; neither message carries the URL
+    # OSError: URLError, HTTPError, timeouts, resets; ValueError: a body that is not JSON. No message carries the URL.
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise ProviderError("HERE is not answering right now, try again in a minute") from error
 
 
@@ -61,12 +62,18 @@ def routes(origin, destination, departure, load_lb):
     }
     # shortcut: no via points, so HERE returns one section per route; join sections if vias are ever added.
     sections = [route["sections"][0] for route in _get(ROUTES_URL, params)["routes"]]
-    if len(sections) < 3:
-        seen = {section["polyline"] for section in sections}
-        extra = _get(ROUTES_URL, {**params, "avoid[features]": "tollRoad"})["routes"]
-        sections += [route["sections"][0] for route in extra if route["sections"][0]["polyline"] not in seen]
     if not sections:
         raise ProviderError("No truck route found between these places")
+    if len(sections) < 3:
+        seen = {section["polyline"] for section in sections}
+        try:
+            extra = _get(ROUTES_URL, {**params, "avoid[features]": "tollRoad"})["routes"]
+        except ProviderError:
+            extra = []  # the extra request is a bonus: keep the routes already found
+        for route in extra:
+            if route["sections"][0]["polyline"] not in seen:
+                seen.add(route["sections"][0]["polyline"])
+                sections.append(route["sections"][0])
     return [_route(section) for section in sections]
 
 

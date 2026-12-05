@@ -1,11 +1,14 @@
+import http.client
+import io
 import json
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from fakes import FIXTURES, fake_urlopen
+from fakes import FIXTURES, FailingBody, fake_urlopen
 from routing.providers import ProviderError, weather
 
 CHICAGO_CELL = (41.9, -87.6)
@@ -28,9 +31,11 @@ def test_forecast_asks_for_us_units_in_utc_for_the_trip_window(monkeypatch):
     calls = []
     monkeypatch.setattr(weather, "urlopen", fake_urlopen("open_meteo_two_cells.json", calls=calls))
 
-    weather.forecast([CHICAGO_CELL, DENVER_CELL], START, END)
+    chicago = ZoneInfo("America/Chicago")
+    weather.forecast([CHICAGO_CELL, DENVER_CELL], START.astimezone(chicago), END.astimezone(chicago))
 
     form = parse_qs(calls[0])
+    assert form["hourly"] == ["wind_speed_10m,rain,showers,snowfall"]  # rain + showers, never precipitation
     assert form["latitude"] == ["41.9,39.7"]
     assert form["longitude"] == ["-87.6,-105.0"]
     assert form["wind_speed_unit"] == ["mph"]
@@ -62,3 +67,25 @@ def test_a_failed_forecast_request_raises_provider_error(monkeypatch, failure):
 
     with pytest.raises(ProviderError):
         weather.forecast([CHICAGO_CELL], START, END)
+
+
+@pytest.mark.parametrize("body", [
+    io.BytesIO(b"<html>502 Bad Gateway</html>"),
+    FailingBody(ConnectionResetError("Connection reset by peer")),
+    FailingBody(http.client.IncompleteRead(b'[{"hourly": ')),
+])
+def test_a_forecast_that_cannot_be_read_as_json_raises_provider_error(monkeypatch, body):
+    monkeypatch.setattr(weather, "urlopen", lambda request, timeout=None: body)
+
+    with pytest.raises(ProviderError):
+        weather.forecast([CHICAGO_CELL], START, END)
+
+
+def test_the_window_reaches_the_hour_a_late_eta_rounds_to(monkeypatch):
+    calls = []
+    monkeypatch.setattr(weather, "urlopen", fake_urlopen("open_meteo_two_cells.json", calls=calls))
+
+    weather.forecast([CHICAGO_CELL], START, datetime(2026, 12, 7, 17, 40, tzinfo=timezone.utc))
+
+    # An ETA of 17:40 reads the 18:00 forecast; Open-Meteo stops at 17:00 for end_hour=17:40.
+    assert parse_qs(calls[0])["end_hour"] == ["2026-12-07T18:00"]

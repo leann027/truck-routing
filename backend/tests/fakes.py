@@ -18,3 +18,14 @@ def fake_urlopen(*fixture_names, calls):
         return io.BytesIO(json.dumps(body).encode() if isinstance(body, dict) else (FIXTURES / body).read_bytes())
 
     return urlopen
+
+
+class FailingBody(io.BytesIO):
+    """A response whose body fails while it is read (connection reset, truncated body)."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def read(self, *args):
+        raise self.error
