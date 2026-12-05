@@ -1,31 +1,17 @@
-import io
 import json
 from datetime import datetime
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from fakes import FIXTURES, fake_urlopen
 from routing.providers import ProviderError, here
 
-FIXTURES = Path(__file__).parent / "fixtures"
 CHICAGO = (41.88425, -87.63245)
 DENVER = (39.74001, -104.99202)
 MONDAY_8AM_CHICAGO = datetime(2026, 12, 7, 8, 0, tzinfo=ZoneInfo("America/Chicago"))
-
-
-def fake_urlopen(*fixture_names, calls):
-    """Serves the responses in order (fixture file names or dicts) and records each request URL."""
-    bodies = iter(fixture_names)
-
-    def urlopen(request, timeout=None):
-        calls.append(request if isinstance(request, str) else request.full_url)
-        body = next(bodies)
-        return io.BytesIO(json.dumps(body).encode() if isinstance(body, dict) else (FIXTURES / body).read_bytes())
-
-    return urlopen
 
 
 def test_geocode_returns_position_label_and_time_zone(monkeypatch):
