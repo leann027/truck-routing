@@ -89,3 +89,15 @@ def test_two_names_for_the_same_place_are_rejected(monkeypatch):
 
     assert response.status_code == 400
     assert "same place" in response.json()["error"]
+
+
+def test_health_answers_ok_without_calling_any_provider():
+    response = Client().get("/health")
+
+    assert response.status_code == 200
+
+
+def test_health_answers_the_container_check_on_127_0_0_1_whatever_hosts_are_configured():
+    response = Client().get("/health", HTTP_HOST="127.0.0.1:8000")
+
+    assert response.status_code == 200
