@@ -23,6 +23,15 @@ Evaluation: 40 % routes, weather, risk and recommendation logic · 40 % UI, map 
 - User accounts, saved trips or any database.
 - Turn-by-turn navigation, live traffic re-routing, tolls and fuel.
 
+## It fails even if it works when
+
+- The forecast slider stutters or fetches data on each move.
+- A checkpoint uses the weather at departure time instead of the weather at its ETA.
+- The recommendation ignores the load rules, or picks a route with No Travel stretches while a safer one exists.
+- Fewer than 3 routes are shown without saying why.
+- The hosted link is down or asleep when reviewers open it.
+- The routing API key reaches the browser or the repository.
+
 ## Architecture
 
 ```mermaid
