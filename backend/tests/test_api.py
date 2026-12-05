@@ -4,16 +4,13 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from django.test import Client
 
-from fakes import fake_open_meteo, fake_urlopen
-from routing.providers import here, weather
+from fakes import fake_urlopen, serve_chicago_denver
+from routing.providers import here
 
 
 @pytest.fixture
 def chicago_denver(monkeypatch):
-    """HERE answers with the recorded Chicago -> Denver trip and the weather is calm."""
-    responses = ("here_geocode_chicago.json", "here_geocode_denver.json", "here_routes_chicago_denver.json")
-    monkeypatch.setattr(here, "urlopen", fake_urlopen(*responses, calls=[]))
-    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(lambda lat, lon, hour: (0.0, 0.0, 0.0), calls=[]))
+    serve_chicago_denver(monkeypatch)
 
 
 def trip(**changes):

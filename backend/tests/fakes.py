@@ -4,7 +4,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from routing.providers import here, weather
+
 FIXTURES = Path(__file__).parent / "fixtures"
+HERE_CHICAGO_DENVER = ("here_geocode_chicago.json", "here_geocode_denver.json", "here_routes_chicago_denver.json")
 
 
 def fake_urlopen(*fixture_names, calls):
@@ -54,3 +57,14 @@ def fake_open_meteo(weather, calls):
         return io.BytesIO(json.dumps(answers if len(answers) > 1 else answers[0]).encode())
 
     return urlopen
+
+
+def calm(lat, lon, hour):
+    return 0.0, 0.0, 0.0
+
+
+def serve_chicago_denver(monkeypatch, here_calls=None):
+    """HERE answers with the recorded Chicago -> Denver trip; the weather is calm unless a test replaces it."""
+    here_calls = [] if here_calls is None else here_calls
+    monkeypatch.setattr(here, "urlopen", fake_urlopen(*HERE_CHICAGO_DENVER, calls=here_calls))
+    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(calm, calls=[]))

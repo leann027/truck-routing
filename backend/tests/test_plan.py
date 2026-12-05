@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from fakes import FIXTURES, fake_open_meteo, fake_urlopen
+from fakes import FIXTURES, calm, fake_open_meteo, serve_chicago_denver
 from routing import plan as planner
 from routing.providers import here, weather
 
@@ -12,19 +12,8 @@ MONDAY_8AM = datetime(2026, 12, 7, 8, 0)  # local time at the origin, as the dri
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)  # fixed, so the 14-day window never ages these tests
 
 
-def calm(lat, lon, hour):
-    return 0.0, 0.0, 0.0
-
-
-def serve_here_chicago_denver(monkeypatch, calls=None):
-    """HERE answers with the recorded Chicago -> Denver trip; the weather is calm unless a test replaces it."""
-    responses = ("here_geocode_chicago.json", "here_geocode_denver.json", "here_routes_chicago_denver.json")
-    monkeypatch.setattr(here, "urlopen", fake_urlopen(*responses, calls=[] if calls is None else calls))
-    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(calm, calls=[]))
-
-
 def test_plan_returns_each_route_with_a_checkpoint_every_interval_plus_the_destination(monkeypatch):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
 
@@ -34,7 +23,7 @@ def test_plan_returns_each_route_with_a_checkpoint_every_interval_plus_the_desti
 
 
 def test_each_route_carries_the_here_polyline_for_the_map(monkeypatch):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
     recorded = json.loads((FIXTURES / "here_routes_chicago_denver.json").read_text())["routes"]
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
@@ -44,7 +33,7 @@ def test_each_route_carries_the_here_polyline_for_the_map(monkeypatch):
 
 def test_the_departure_is_local_time_at_the_origin(monkeypatch):
     calls = []
-    serve_here_chicago_denver(monkeypatch, calls)
+    serve_chicago_denver(monkeypatch, calls)
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
 
@@ -53,7 +42,7 @@ def test_the_departure_is_local_time_at_the_origin(monkeypatch):
 
 
 def test_one_weather_request_for_distinct_cells_over_the_trip_and_the_48_hour_slider(monkeypatch):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
     forms = []
     monkeypatch.setattr(weather, "urlopen", fake_open_meteo(calm, forms))
 
@@ -73,7 +62,7 @@ def test_one_weather_request_for_distinct_cells_over_the_trip_and_the_48_hour_sl
     (datetime(2026, 12, 7, 14, tzinfo=timezone.utc), 0),  # the same storm at departure time does not count
 ])
 def test_each_checkpoint_reads_the_weather_at_its_own_eta(monkeypatch, storm_hour, level):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
 
     def storm_over_denver(lat, lon, hour):
         return (60.0, 0.0, 0.0) if (lat, lon, hour) == (39.7, -105.0, storm_hour) else (0.0, 0.0, 0.0)
@@ -92,7 +81,7 @@ def test_each_checkpoint_reads_the_weather_at_its_own_eta(monkeypatch, storm_hou
     (20_000, 2),  # the table alone: 40 mph is High (gross weight 53,000 lb must not trigger the rule)
 ])
 def test_the_load_rules_use_the_cargo_weight_the_driver_entered(monkeypatch, load_lb, level):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
     monkeypatch.setattr(weather, "urlopen", fake_open_meteo(lambda lat, lon, hour: (40.0, 0.0, 0.0), calls=[]))
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=load_lb, interval_mi=50, now=NOW)
@@ -101,7 +90,7 @@ def test_the_load_rules_use_the_cargo_weight_the_driver_entered(monkeypatch, loa
 
 
 def test_in_calm_weather_the_fastest_route_is_recommended_without_a_postpone_warning(monkeypatch):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
 
@@ -112,7 +101,7 @@ def test_in_calm_weather_the_fastest_route_is_recommended_without_a_postpone_war
 
 
 def test_with_no_travel_on_every_route_the_driver_is_told_to_postpone(monkeypatch):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
     monkeypatch.setattr(weather, "urlopen", fake_open_meteo(lambda lat, lon, hour: (60.0, 0.0, 0.0), calls=[]))
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
@@ -124,7 +113,7 @@ def test_with_no_travel_on_every_route_the_driver_is_told_to_postpone(monkeypatc
 
 
 def test_the_heatmap_has_every_weather_cell_with_its_risk_for_each_slider_hour(monkeypatch):
-    serve_here_chicago_denver(monkeypatch)
+    serve_chicago_denver(monkeypatch)
     forms = []
     gale_at_5h = datetime(2026, 12, 7, 19, tzinfo=timezone.utc)  # departure 14:00Z + 5 h
     windy = lambda lat, lon, hour: (60.0, 0.0, 0.0) if hour == gale_at_5h else (0.0, 0.0, 0.0)  # noqa: E731
