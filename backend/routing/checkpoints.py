@@ -17,7 +17,7 @@ class Checkpoint:
     miles_covered: float  # midpoint interval: half the gap to each neighbour
 
 
-def _haversine_mi(a, b):
+def haversine_mi(a, b):
     lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     return 2 * EARTH_RADIUS_MI * math.asin(math.sqrt(h))
@@ -26,7 +26,7 @@ def _haversine_mi(a, b):
 def _cumulative_miles(points):
     cum = [0.0]
     for a, b in zip(points, points[1:]):
-        cum.append(cum[-1] + _haversine_mi(a, b))
+        cum.append(cum[-1] + haversine_mi(a, b))
     return cum
 
 

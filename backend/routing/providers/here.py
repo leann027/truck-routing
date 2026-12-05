@@ -7,7 +7,7 @@ from urllib.request import urlopen
 
 import flexpolyline
 
-from ..checkpoints import _haversine_mi
+from ..checkpoints import haversine_mi
 from . import ProviderError
 
 GEOCODE_URL = "https://geocode.search.hereapi.com/v1/geocode"
@@ -79,7 +79,7 @@ def _route(section):
     elapsed = 0.0
     for span, end in zip(spans, ends):
         start = span["offset"]
-        legs = [_haversine_mi(points[i - 1], points[i]) for i in range(start + 1, end + 1)]
+        legs = [haversine_mi(points[i - 1], points[i]) for i in range(start + 1, end + 1)]
         span_mi, done_mi = sum(legs), 0.0
         for i, leg in zip(range(start + 1, end + 1), legs):
             done_mi += leg
