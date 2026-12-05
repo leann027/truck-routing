@@ -1,11 +1,14 @@
 import os
 
 import django
+import django.test.utils
 import pytest
 
 os.environ.setdefault("DJANGO_SECRET_KEY", "test-only")
+os.environ["DJANGO_DEBUG"] = "0"  # like Django's own runner; .env never overrides a variable already set
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+django.test.utils.setup_test_environment()  # what Django's own runner does: allows the "testserver" host
 
 from routing.providers import here, weather  # noqa: E402
 

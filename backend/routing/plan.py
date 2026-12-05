@@ -10,11 +10,19 @@ from routing.risk import Level, classify
 
 SLIDER_HOURS = 48  # the heatmap slider shows 0..48 h after departure
 SLIDER = timedelta(hours=SLIDER_HOURS)
+MAX_DAYS_AHEAD = 14
 
 
-def plan(origin, destination, departure, load_lb, interval_mi):
+class InvalidTrip(ValueError):
+    """The request cannot describe a trip; the message tells the user what to fix."""
+
+
+def plan(origin, destination, departure, load_lb, interval_mi, now):
     start, end = here.geocode(origin), here.geocode(destination)
     departure = departure.replace(tzinfo=ZoneInfo(start.tz))  # the driver enters local time at the origin
+    # Checked here because only the origin's time zone makes "now" comparable; the driver types whole minutes.
+    if not now.replace(second=0, microsecond=0) <= departure <= now + timedelta(days=MAX_DAYS_AHEAD):
+        raise InvalidTrip(f"Departure must be between now and {MAX_DAYS_AHEAD} days ahead, local time at the origin")
     found = here.routes(start[:2], end[:2], departure, load_lb)
     checkpoints = [build_checkpoints(route.points, route.cum_seconds, interval_mi, departure) for route in found]
     cells = sorted({_cell(c) for route in checkpoints for c in route})
