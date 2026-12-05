@@ -1,0 +1,41 @@
+{
+ "items": [
+  {
+   "title": "Chicago, IL, United States",
+   "id": "here:cm:namedplace:21002647",
+   "resultType": "locality",
+   "localityType": "city",
+   "address": {
+    "label": "Chicago, IL, United States",
+    "countryCode": "USA",
+    "countryName": "United States",
+    "stateCode": "IL",
+    "state": "Illinois",
+    "county": "Cook",
+    "city": "Chicago",
+    "postalCode": "60602"
+   },
+   "position": {
+    "lat": 41.88425,
+    "lng": -87.63245
+   },
+   "mapView": {
+    "west": -87.93894,
+    "south": 41.62996,
+    "east": -87.52444,
+    "north": 42.02299
+   },
+   "timeZone": {
+    "name": "America/Chicago",
+    "utcOffset": "-06:00"
+   },
+   "scoring": {
+    "queryScore": 1.0,
+    "fieldScore": {
+     "country": 1.0,
+     "city": 1.0
+    }
+   }
+  }
+ ]
+}
