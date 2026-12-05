@@ -69,6 +69,20 @@ def test_a_failed_forecast_request_raises_provider_error(monkeypatch, failure):
         weather.forecast([CHICAGO_CELL], START, END)
 
 
+def test_a_forecast_error_answer_is_logged_with_its_status_and_reason(monkeypatch, caplog):
+    reason = b'{"error": true, "reason": "Daily API request limit exceeded. Please try again tomorrow."}'
+
+    def urlopen(request, timeout=None):
+        raise HTTPError(weather.FORECAST_URL, 429, "Too Many Requests", {}, io.BytesIO(reason))
+
+    monkeypatch.setattr(weather, "urlopen", urlopen)
+
+    with pytest.raises(ProviderError):
+        weather.forecast([CHICAGO_CELL], START, END)
+    assert "429" in caplog.text
+    assert "Daily API request limit exceeded" in caplog.text
+
+
 @pytest.mark.parametrize("body", [
     io.BytesIO(b"<html>502 Bad Gateway</html>"),
     FailingBody(ConnectionResetError("Connection reset by peer")),

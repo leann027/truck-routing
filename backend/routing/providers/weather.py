@@ -1,6 +1,8 @@
 import http.client
 import json
+import logging
 from datetime import datetime, timezone
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -9,6 +11,7 @@ from . import ProviderError
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_S = 15
+logger = logging.getLogger(__name__)
 
 
 def forecast(cells, start, end):
@@ -28,6 +31,12 @@ def forecast(cells, start, end):
             answers = json.load(response)
     # OSError: URLError, HTTPError, timeouts, resets; ValueError: a body that is not JSON.
     except (OSError, ValueError, http.client.HTTPException) as error:
+        if isinstance(error, HTTPError):  # Open-Meteo has no key, so its answer is safe to log
+            try:
+                reason = error.read(200)
+            except (OSError, http.client.HTTPException):
+                reason = b"(body unreadable)"
+            logger.warning("Open-Meteo answered %s: %s", error.code, reason)
         raise ProviderError("The weather service is not answering right now, try again in a minute") from error
     if isinstance(answers, dict):  # a single point comes back as an object, not a list
         answers = [answers]
