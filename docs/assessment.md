@@ -90,9 +90,11 @@ Two endpoints with no persistence, so plain views returning `JsonResponse`: no D
 - Checkpoints are a WebGL `circle` layer, not DOM markers: hundreds of HTML markers would drop the frame rate.
 - Base map: OpenFreeMap, which needs no key.
 
-### Hosting: one Render web service
+### Hosting: one container on a home server
 
-Django serves the built React app with WhiteNoise: one URL and no CORS.
+Django serves the built React app with WhiteNoise: one URL and no CORS. The container runs on a home server and is published through Tailscale Funnel; a push to `main` builds the image on GitHub Actions and deploys it.
+
+Render was tried first and dropped: Open-Meteo rate-limits its free API by IP, and the shared outbound IPs of two Render regions (Oregon and Ohio) had already used up the daily quota before this app's first request (`429 Daily API request limit exceeded`). A server with its own IP gets the whole quota.
 
 ## Risk rules: how the thresholds are read
 
@@ -141,4 +143,4 @@ Items 3–6 are the task's order. No Travel goes first because a route with any 
 
 - Rounding groups values into buckets: 0.849 and 0.851 average risk do not tie although they are closer than 0.80 and 0.83.
 - Open-Meteo's free API is for non-commercial use, which fits this assessment.
-- The free Render instance sleeps when idle; the first request after a while is slow.
+- The app is only up while the home server is on.
