@@ -73,7 +73,7 @@ The domain logic is plain Python with no Django and no network, so every rule is
 
 ### Routing and geocoding: HERE Routing v8 and Geocoding & Search API v7
 
-HERE has a real `truck` transport mode that takes the vehicle weight, and `alternatives=2` returns up to 3 routes for long trips. The OpenRouteService free tier limits alternative routes to 100 km, too short for trucking. If HERE returns fewer than 3 routes, one fallback request (`avoid[features]=tollRoad`) is tried and duplicates are dropped; if there is still no third route, the app shows the ones it has and says so.
+HERE has a real `truck` transport mode that takes the vehicle weight, and `alternatives=2` returns up to 3 routes for long trips. The OpenRouteService free tier limits alternative routes to 100 km, too short for trucking. If HERE returns fewer than 3 routes, one fallback request (`avoid[features]=tollRoad`) is tried, duplicates are dropped and at most 3 routes are kept; if there is still no third route, the app shows the ones it has and says so.
 
 ### Weather: Open-Meteo
 

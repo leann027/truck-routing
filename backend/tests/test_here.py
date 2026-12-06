@@ -6,6 +6,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
+import flexpolyline
 import pytest
 
 from fakes import FIXTURES, FailingBody, fake_urlopen
@@ -196,3 +197,15 @@ def test_the_toll_free_request_does_not_add_the_same_route_twice(monkeypatch):
     found = here.routes(CHICAGO, DENVER, MONDAY_8AM_CHICAGO, load_lb=45_000)
 
     assert [route.duration_s for route in found] == [53177, 61515]
+
+
+def test_the_toll_free_request_never_brings_the_total_above_three_routes(monkeypatch):
+    # Seen live (Portland, ME to Presque Isle, ME): 2 routes, then 2 new toll-free ones made 4; the task asks for 3.
+    a, b, c = json.loads((FIXTURES / "here_routes_chicago_denver.json").read_text())["routes"]
+    points = flexpolyline.decode(c["sections"][0]["polyline"])
+    d = {**c, "sections": [{**c["sections"][0], "polyline": flexpolyline.encode(points + points[-1:])}]}  # a 4th, distinct
+    monkeypatch.setattr(here, "urlopen", fake_urlopen({"routes": [a, b]}, {"routes": [c, d]}, calls=[]))
+
+    found = here.routes(CHICAGO, DENVER, MONDAY_8AM_CHICAGO, load_lb=45_000)
+
+    assert [route.duration_s for route in found] == [53177, 61515, 66945]
