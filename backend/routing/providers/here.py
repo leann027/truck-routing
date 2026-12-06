@@ -75,7 +75,7 @@ def routes(origin, destination, departure, load_lb):
             if route["sections"][0]["polyline"] not in seen:
                 seen.add(route["sections"][0]["polyline"])
                 sections.append(route["sections"][0])
-    return [_route(section) for section in sections]
+    return [_route(section) for section in sections[:3]]  # the task asks for 3 options
 
 
 def _route(section):
