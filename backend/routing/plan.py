@@ -3,7 +3,7 @@
 from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from routing.checkpoints import build_checkpoints, nearest_hour
+from routing.checkpoints import build_checkpoints, corridor_grid, nearest_hour
 from routing.providers import here, weather
 from routing.recommend import recommend, summarize
 from routing.risk import Level, classify
@@ -12,7 +12,10 @@ SLIDER_HOURS = 48  # the heatmap slider shows 0..48 h after departure
 SLIDER = timedelta(hours=SLIDER_HOURS)
 MAX_DAYS_AHEAD = 14
 # Open-Meteo's free API counts each point as one call and allows 600 a minute: stay below it in one request.
-MAX_CELLS = 500
+MAX_CELLS = 300  # two trips a minute fit, even back to back
+CHECKPOINT_CELLS = 180  # the rest of the budget goes to the heatmap's grid
+BAND_MI = 100  # the heatmap covers this far on each side of every route
+GRID_SPACINGS_DEG = (0.5, 0.75, 1.0, 1.5, 2.0)  # the finest that fits the budget
 
 
 class InvalidTrip(ValueError):
@@ -32,8 +35,14 @@ def plan(origin, destination, departure, load_lb, interval_mi, now):
     departure = departure.astimezone(timezone.utc)
     checkpoints = [build_checkpoints(route.points, route.cum_seconds, interval_mi, departure) for route in found]
     step = 0.1
-    while len(cells := sorted({_cell(c, step) for route in checkpoints for c in route})) > MAX_CELLS:
+    while len(route_cells := {_cell(c, step) for route in checkpoints for c in route}) > CHECKPOINT_CELLS:
         step *= 2  # long trips at short intervals: nearby checkpoints share a coarser forecast cell
+    # The heatmap gets its own even grid around the routes: the corridor's weather, not just the road's.
+    points = [(c.lat, c.lon) for route in checkpoints for c in route]
+    for spacing in GRID_SPACINGS_DEG:
+        if len(route_cells | (grid := corridor_grid(points, spacing, BAND_MI))) <= MAX_CELLS:
+            break
+    cells = sorted(route_cells | grid)
     last_eta = max(route[-1].eta for route in checkpoints)
     hourly = weather.forecast(cells, departure, max(last_eta, departure + SLIDER))
     routes, summaries = [], []
@@ -51,15 +60,16 @@ def plan(origin, destination, departure, load_lb, interval_mi, now):
     best = recommend(summaries)
     # The recommended route is the safest one: No Travel miles there mean every route has them.
     postpone = summaries[best].miles_by_level[Level.NO_TRAVEL] > 0
-    heatmap = _heatmap(cells, hourly, departure, load_lb)
+    heatmap = _heatmap(sorted(grid), spacing, hourly, departure, load_lb)
     return {"routes": routes, "recommended": best, "postpone": postpone, "heatmap": heatmap}
 
 
-def _heatmap(cells, hourly, departure, load_lb):
+def _heatmap(cells, spacing, hourly, departure, load_lb):
     """GeoJSON points with flat h0..h48 risk levels, so the map's slider only swaps which property it reads."""
     hours = [nearest_hour(departure + timedelta(hours=h)) for h in range(SLIDER_HOURS + 1)]
     return {
         "type": "FeatureCollection",
+        "spacing_deg": spacing,
         "features": [
             {
                 "type": "Feature",

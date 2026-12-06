@@ -51,7 +51,7 @@ def test_one_weather_request_for_distinct_cells_over_the_trip_and_the_48_hour_sl
     assert len(forms) == 1
     cells = list(zip(forms[0]["latitude"][0].split(","), forms[0]["longitude"][0].split(",")))
     assert len(cells) == len(set(cells))
-    assert all(len(value.split(".")[-1]) == 1 for cell in cells for value in cell)  # 0.1 degree cells
+    assert len(cells) <= planner.MAX_CELLS  # Open-Meteo counts every point as a call
     assert forms[0]["start_hour"] == ["2026-12-07T14:00"]
     # The longest route takes 18.6 h, so departure + 48 h sets the end.
     assert forms[0]["end_hour"] == ["2026-12-09T14:00"]
@@ -112,7 +112,16 @@ def test_with_no_travel_on_every_route_the_driver_is_told_to_postpone(monkeypatc
     assert result["postpone"] is True
 
 
-def test_the_heatmap_has_every_weather_cell_with_its_risk_for_each_slider_hour(monkeypatch):
+NEBRASKA_55_MI_OFF_I80 = (41.5, -99.0)
+
+
+@pytest.fixture
+def roomy_budget(monkeypatch):
+    """Room for the finest grid: these tests are about coverage; the budget test covers the coarser grids."""
+    monkeypatch.setattr(planner, "MAX_CELLS", 10_000)  # I-80 runs at about 40.7°N there: 0.8° of latitude, 55 mi
+
+
+def test_the_heatmap_covers_a_half_degree_grid_around_the_routes(monkeypatch, roomy_budget):
     serve_chicago_denver(monkeypatch)
     forms = []
     gale_at_5h = datetime(2026, 12, 7, 19, tzinfo=timezone.utc)  # departure 14:00Z + 5 h
@@ -122,11 +131,28 @@ def test_the_heatmap_has_every_weather_cell_with_its_risk_for_each_slider_hour(m
     heatmap = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)["heatmap"]
 
     assert heatmap["type"] == "FeatureCollection"
-    lons, lats = (map(float, forms[0][key][0].split(",")) for key in ("longitude", "latitude"))
-    requested = set(zip(lons, lats))
-    assert {tuple(f["geometry"]["coordinates"]) for f in heatmap["features"]} == requested  # [lon, lat]
+    assert heatmap["spacing_deg"] == 0.5  # the map sizes each cell's blur with it
+    cells = {tuple(f["geometry"]["coordinates"]) for f in heatmap["features"]}  # [lon, lat]
+    assert all(lon % 0.5 == 0 and lat % 0.5 == 0 for lon, lat in cells)
+    assert NEBRASKA_55_MI_OFF_I80[::-1] in cells  # off the road, within the 100 mi band
+    assert (-99.0, 37.0) not in cells  # southern Kansas: 130 mi south of I-70, the nearest route
+    requested = set(zip(*(map(float, forms[0][key][0].split(",")) for key in ("longitude", "latitude"))))
+    assert cells <= requested
     for feature in heatmap["features"]:
         assert feature["properties"] == {f"h{hour}": 4 if hour == 5 else 0 for hour in range(49)}
+
+
+def test_a_storm_off_the_roads_shows_on_the_heatmap_but_not_in_route_risk(monkeypatch, roomy_budget):
+    serve_chicago_denver(monkeypatch)
+    storm = lambda lat, lon, hour: (60.0, 0.0, 0.0) if (lat, lon) == NEBRASKA_55_MI_OFF_I80 else (0.0, 0.0, 0.0)  # noqa: E731
+    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(storm, calls=[]))
+
+    result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)
+
+    assert all(route["miles_by_level"]["low"] > 0 and route["avg_risk"] == 0 for route in result["routes"])
+    assert result["recommended"] == 0  # all calm: the fastest
+    stormy = [f for f in result["heatmap"]["features"] if tuple(f["geometry"]["coordinates"]) == NEBRASKA_55_MI_OFF_I80[::-1]]
+    assert stormy[0]["properties"]["h0"] == 4
 
 
 def test_times_are_elapsed_time_across_a_daylight_saving_change(monkeypatch):
@@ -166,9 +192,9 @@ def test_a_storm_on_the_fastest_route_recommends_the_next_safest_one(monkeypatch
     assert result["postpone"] is False
 
 
-def test_each_heatmap_cell_reads_its_own_forecast_with_the_load_rules(monkeypatch):
+def test_each_heatmap_cell_reads_its_own_forecast_with_the_load_rules(monkeypatch, roomy_budget):
     serve_chicago_denver(monkeypatch)
-    denver, at_5h = (39.7, -105.0), datetime(2026, 12, 7, 19, tzinfo=timezone.utc)
+    denver, at_5h = (39.5, -105.0), datetime(2026, 12, 7, 19, tzinfo=timezone.utc)  # the grid cell by Denver
 
     def windy(lat, lon, hour):
         return (40.0, 0.0, 0.0) if ((lat, lon), hour) == (denver, at_5h) else (0.0, 0.0, 0.0)
@@ -177,6 +203,7 @@ def test_each_heatmap_cell_reads_its_own_forecast_with_the_load_rules(monkeypatc
 
     heatmap = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=50, now=NOW)["heatmap"]
 
+    assert (denver[1], denver[0]) in {tuple(f["geometry"]["coordinates"]) for f in heatmap["features"]}
     for feature in heatmap["features"]:
         is_denver = tuple(feature["geometry"]["coordinates"]) == (denver[1], denver[0])
         # 40 mph is High by the table; with more than 40,000 lb of load it is at least Severe (3).
@@ -188,7 +215,8 @@ def test_a_trip_with_too_many_weather_cells_shares_coarser_cells_in_one_request(
     serve_chicago_denver(monkeypatch)
     forms = []
     monkeypatch.setattr(weather, "urlopen", fake_open_meteo(calm, forms))
-    monkeypatch.setattr(planner, "MAX_CELLS", 100)  # Chicago-Denver at 10 mi needs about 320 cells of 0.1°
+    monkeypatch.setattr(planner, "CHECKPOINT_CELLS", 60)  # Chicago-Denver at 10 mi needs about 320 cells of 0.1°
+    monkeypatch.setattr(planner, "MAX_CELLS", 100)
 
     result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=10, now=NOW)
 
