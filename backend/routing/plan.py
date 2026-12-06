@@ -11,6 +11,8 @@ from routing.risk import Level, classify
 SLIDER_HOURS = 48  # the heatmap slider shows 0..48 h after departure
 SLIDER = timedelta(hours=SLIDER_HOURS)
 MAX_DAYS_AHEAD = 14
+# Open-Meteo's free API counts each point as one call and allows 600 a minute: stay below it in one request.
+MAX_CELLS = 500
 
 
 class InvalidTrip(ValueError):
@@ -29,12 +31,14 @@ def plan(origin, destination, departure, load_lb, interval_mi, now):
     # From here on, UTC: adding hours to a zoned time moves the wall clock, which is off by 1 h across DST.
     departure = departure.astimezone(timezone.utc)
     checkpoints = [build_checkpoints(route.points, route.cum_seconds, interval_mi, departure) for route in found]
-    cells = sorted({_cell(c) for route in checkpoints for c in route})
+    step = 0.1
+    while len(cells := sorted({_cell(c, step) for route in checkpoints for c in route})) > MAX_CELLS:
+        step *= 2  # long trips at short intervals: nearby checkpoints share a coarser forecast cell
     last_eta = max(route[-1].eta for route in checkpoints)
     hourly = weather.forecast(cells, departure, max(last_eta, departure + SLIDER))
     routes, summaries = [], []
     for route, route_checkpoints in zip(found, checkpoints):
-        points = [_checkpoint(c, hourly, load_lb) for c in route_checkpoints]
+        points = [_checkpoint(c, hourly, load_lb, step) for c in route_checkpoints]
         summary = summarize([(p["level"], p["miles_covered"]) for p in points], route.duration_s)
         summaries.append(summary)
         routes.append({
@@ -67,10 +71,10 @@ def _heatmap(cells, hourly, departure, load_lb):
     }
 
 
-def _checkpoint(checkpoint, hourly, load_lb):
+def _checkpoint(checkpoint, hourly, load_lb, step):
     """A checkpoint as JSON, classified with the forecast for the hour nearest its ETA (not the departure)."""
     eta = checkpoint.eta.astimezone(timezone.utc)
-    wind, rain, snow = hourly[_cell(checkpoint)][nearest_hour(eta)]
+    wind, rain, snow = hourly[_cell(checkpoint, step)][nearest_hour(eta)]
     return {
         "mile": checkpoint.mile,
         "lat": checkpoint.lat,
@@ -84,6 +88,7 @@ def _checkpoint(checkpoint, hourly, load_lb):
     }
 
 
-def _cell(checkpoint):
-    """Weather is fetched per 0.1 degree cell (about 7 mi): nearby checkpoints share one forecast."""
-    return round(checkpoint.lat, 1), round(checkpoint.lon, 1)
+def _cell(checkpoint, step):
+    """Weather is fetched per grid cell (0.1 degree, about 7 mi, unless the trip needs too many): nearby checkpoints
+    share one forecast."""
+    return round(round(checkpoint.lat / step) * step, 2), round(round(checkpoint.lon / step) * step, 2)

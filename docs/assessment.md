@@ -145,4 +145,5 @@ Items 3–6 are the task's order. No Travel goes first because a route with any 
 
 - Rounding groups values into buckets: 0.849 and 0.851 average risk do not tie although they are closer than 0.80 and 0.83.
 - Open-Meteo's free API is for non-commercial use, which fits this assessment.
+- Open-Meteo's free API counts every point in a request as one call, about 600 a minute per IP. A trip needing more than 500 weather cells (coast to coast at 10 mi: about 730) uses coarser cells (0.2°, then 0.4°), so nearby checkpoints share a forecast; checkpoints and ETAs stay every 10 mi. Several large trips planned in the same minute can still be refused, and the app then asks to try again in a minute.
 - The app is only up while the home server is on.
