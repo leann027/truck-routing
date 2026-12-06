@@ -181,3 +181,19 @@ def test_each_heatmap_cell_reads_its_own_forecast_with_the_load_rules(monkeypatc
         is_denver = tuple(feature["geometry"]["coordinates"]) == (denver[1], denver[0])
         # 40 mph is High by the table; with more than 40,000 lb of load it is at least Severe (3).
         assert feature["properties"]["h5"] == (3 if is_denver else 0)
+
+
+def test_a_trip_with_too_many_weather_cells_shares_coarser_cells_in_one_request(monkeypatch):
+    # Open-Meteo's free API counts every point as a call (600 a minute): a long trip at 10 mi would always be refused.
+    serve_chicago_denver(monkeypatch)
+    forms = []
+    monkeypatch.setattr(weather, "urlopen", fake_open_meteo(calm, forms))
+    monkeypatch.setattr(planner, "MAX_CELLS", 100)  # Chicago-Denver at 10 mi needs about 320 cells of 0.1°
+
+    result = planner.plan("Chicago", "Denver", MONDAY_8AM, load_lb=45_000, interval_mi=10, now=NOW)
+
+    assert len(forms) == 1
+    assert len(forms[0]["latitude"][0].split(",")) <= 100
+    # Every checkpoint is still there, every 10 mi, each with its weather: route 1 is 1,004.7 mi.
+    assert len(result["routes"][0]["checkpoints"]) == 102
+    assert all(c["wind_mph"] == 0.0 for route in result["routes"] for c in route["checkpoints"])
