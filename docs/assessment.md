@@ -77,7 +77,7 @@ HERE has a real `truck` transport mode that takes the vehicle weight, and `alter
 
 ### Weather: Open-Meteo
 
-No API key, many coordinates per request, `mph` and `inch` units, hourly data up to 16 days ahead. Rain is `rain + showers` (`rain` alone excludes convective showers); `precipitation` is not used because it includes snow. Wind is sustained `wind_speed_10m`, since the task says "Wind" with no mention of gusts. Points are deduplicated into 0.1° cells and cached for about 30 minutes.
+No API key, many coordinates per request, `mph` and `inch` units, hourly data up to 16 days ahead. Rain is `rain + showers` (`rain` alone excludes convective showers); `precipitation` is not used because it includes snow. Wind is sustained `wind_speed_10m`, since the task says "Wind" with no mention of gusts. Points are deduplicated into 0.1° cells.
 
 ### Backend: plain Django
 
@@ -88,7 +88,9 @@ Two endpoints with no persistence, so plain views returning `JsonResponse`: no D
 - The heatmap is a MapLibre `heatmap` layer. Each corridor cell carries flat properties `h0` … `h48` (risk level 0–4); the slider calls `setPaintProperty('heatmap-weight', ['get', 'h<hour>'])`, so moving it never re-sends data or calls the network.
 - Low risk has weight 0, so calm weather does not paint the map.
 - Checkpoints are a WebGL `circle` layer, not DOM markers: hundreds of HTML markers would drop the frame rate.
-- Base map: OpenFreeMap, which needs no key.
+- Base map: OpenFreeMap `positron`, which needs no key. It is nearly colorless on purpose: only the recommended route (road-sign green) and the weather carry color.
+- The recommendation is shown as a road sign with its reason in one line, computed against the fastest route (miles of High or worse avoided, extra time).
+- Each heatmap cell's radius doubles per zoom level, so it keeps covering about the same ground (~80 mi) and the corridor reads as one surface at any zoom.
 
 ### Hosting: one container on a home server
 
@@ -134,7 +136,7 @@ Items 3–6 are the task's order. No Travel goes first because a route with any 
 
 ## Inputs and time
 
-- The departure time is local time at the origin, not the browser's time zone; ETAs are shown with their time zone.
+- The departure time is local time at the origin, not the browser's time zone; ETAs and the slider hours are shown on that same clock (origin time).
 - The heatmap slider is hours after departure (0–48).
 - Valid input: departure from now to 14 days ahead, load from 0 to 80,000 lb, origin different from destination.
 - HERE expects gross vehicle weight in kilograms: the app sends the load plus an assumed 33,000 lb tare (tractor and empty 53 ft trailer), capped at the 80,000 lb federal limit.
