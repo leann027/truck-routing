@@ -55,6 +55,21 @@ def build_checkpoints(points, cum_seconds, interval_mi, departure):
     return checkpoints
 
 
+def corridor_grid(points, spacing_deg, band_mi):
+    """Grid cells (multiples of spacing_deg) within band_mi of any point: the heatmap's even corridor."""
+    dlat = band_mi / (2 * math.pi * EARTH_RADIUS_MI / 360)
+    cells = set()
+    for lat, lon in points:
+        # Degrees of longitude shrink toward the poles: size the search box at its most poleward edge.
+        dlon = dlat / math.cos(math.radians(min(89.0, abs(lat) + dlat)))
+        for i in range(math.ceil((lat - dlat) / spacing_deg), math.floor((lat + dlat) / spacing_deg) + 1):
+            for j in range(math.ceil((lon - dlon) / spacing_deg), math.floor((lon + dlon) / spacing_deg) + 1):
+                cell = (round(i * spacing_deg, 6), round(j * spacing_deg, 6))
+                if haversine_mi((lat, lon), cell) <= band_mi:
+                    cells.add(cell)
+    return cells
+
+
 def nearest_hour(eta):
     """Forecast data is hourly: use the hour closest to the ETA (half past rounds up)."""
     return (eta + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)

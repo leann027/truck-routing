@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from routing.checkpoints import build_checkpoints, nearest_hour
+from routing.checkpoints import build_checkpoints, corridor_grid, nearest_hour
 
 MILES_PER_DEGREE_LAT = 69.0941  # 1° of latitude on a 3958.8 mi Earth radius
 DEPARTURE = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
@@ -88,3 +88,22 @@ def test_midpoint_miles_covered_sum_to_route_length_and_destination_is_not_zero(
 )
 def test_eta_is_rounded_to_the_nearest_forecast_hour(eta, expected):
     assert nearest_hour(eta) == expected
+
+
+@pytest.mark.parametrize("cell, inside", [
+    ((40.0, -100.0), True),   # the point itself
+    ((41.0, -100.0), True),   # 1° north: 69.1 mi
+    ((41.5, -100.0), False),  # 1.5° north: 103.6 mi
+    ((40.0, -101.5), True),   # 1.5° west at 40°N: about 79 mi (69.1 x cos 40° = 52.9 mi per degree)
+    ((40.0, -102.0), False),  # 2° west: about 106 mi
+    ((41.0, -101.5), False),  # diagonal: about 105 mi (69.1 mi north, 79 mi west)
+])
+def test_corridor_grid_keeps_half_degree_cells_within_the_band_of_a_point(cell, inside):
+    assert (cell in corridor_grid([(40.0, -100.0)], spacing_deg=0.5, band_mi=100)) is inside
+
+
+def test_corridor_grid_merges_the_cells_of_nearby_points_once():
+    cells = corridor_grid([(40.0, -100.0), (40.0, -101.0)], spacing_deg=0.5, band_mi=100)
+
+    assert (40.0, -102.5) in cells  # about 79 mi from the second point, 132 mi from the first
+    assert (40.0, -98.5) in cells  # about 79 mi from the first point, 132 mi from the second
