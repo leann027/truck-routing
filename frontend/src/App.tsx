@@ -5,8 +5,10 @@ import {
   LEVEL_COLORS,
   LEVEL_LABELS,
   LEVELS,
+  arrival,
   SLIDER_HOURS,
   averageLevel,
+  defaultDeparture,
   formatDuration,
   formatMiles,
   originClock,
@@ -19,14 +21,6 @@ import {
 } from './trip'
 
 const PHONE = '(max-width: 759px)'
-
-/** Tomorrow 08:00 as a datetime-local value: in the future at the origin whatever its time zone. */
-function tomorrowMorning() {
-  const d = new Date(Date.now() + 86_400_000)
-  d.setHours(8, 0, 0, 0)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`
-}
 
 function usePhone() {
   const [phone, setPhone] = useState(() => matchMedia(PHONE).matches)
@@ -43,7 +37,7 @@ export default function App() {
   const [trip, setTrip] = useState<TripRequest>({
     origin: 'Chicago, IL',
     destination: 'Denver, CO',
-    departure: tomorrowMorning(),
+    departure: defaultDeparture(),
     load_lb: 35_000,
     interval_mi: 25,
   })
@@ -190,6 +184,7 @@ export default function App() {
               <div className="facts">
                 <span>{formatDuration(plan.routes[plan.recommended].duration_s)}</span>
                 <span>{formatMiles(totalMiles(plan.routes[plan.recommended]))}</span>
+                <span>Arrives {clock(arrival(plan.routes[plan.recommended]))}</span>
               </div>
             </div>
 
@@ -226,7 +221,7 @@ export default function App() {
                     <b>{routeName(index)}</b>
                     {index === plan.recommended && <em> · Recommended</em>}
                     <span className="meta">
-                      {formatDuration(route.duration_s)} · {formatMiles(totalMiles(route))}
+                      {formatDuration(route.duration_s)} · {formatMiles(totalMiles(route))} · arrives {clock(arrival(route))}
                       {riskyMiles(route) > 0 && ` · ${formatMiles(riskyMiles(route))} high risk`}
                     </span>
                   </span>
@@ -268,7 +263,7 @@ function HourSlider({ hour, setHour, label, calm }: { hour: number; setHour: (h:
       <input type="range" min={0} max={SLIDER_HOURS} value={hour} onChange={(e) => setHour(e.target.valueAsNumber)} />
       <span className="legend">
         {calm ? (
-          'No risky weather along the corridor at this hour.'
+          'No risky weather around the routes at this hour.'
         ) : (
           LEVEL_LABELS.slice(1).map((name, i) => (
             <span key={name}>
@@ -278,6 +273,7 @@ function HourSlider({ hour, setHour, label, calm }: { hour: number; setHour: (h:
           ))
         )}
       </span>
+      <span className="legend">Shading: weather around the routes at this hour. Dots: weather when the truck reaches each checkpoint.</span>
     </label>
   )
 }

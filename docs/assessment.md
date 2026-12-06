@@ -90,7 +90,10 @@ Two endpoints with no persistence, so plain views returning `JsonResponse`: no D
 - Checkpoints are a WebGL `circle` layer, not DOM markers: hundreds of HTML markers would drop the frame rate.
 - Base map: OpenFreeMap `positron`, which needs no key. It is nearly colorless on purpose: only the recommended route (road-sign green) and the weather carry color.
 - The recommendation is shown as a road sign with its reason in one line, computed against the fastest route (miles of High or worse avoided, extra time).
-- Each heatmap cell's radius doubles per zoom level, so it keeps covering about the same ground (~80 mi) and the corridor reads as one surface at any zoom.
+- The heatmap is its own even grid, not the checkpoints: points every 0.5° (coarser on long trips: 0.75°, 1°, 1.5°, 2°) within 100 mi of any route, so weather beside the road shows too. The response carries the grid's `spacing_deg`; each point's blur radius is about 2.4 grid steps and doubles per zoom level, so neighbouring points blend into one surface at any zoom and an area at one level reads as that level's color.
+- Weather beside the road is shown, not scored: route risk and the recommendation use only the checkpoints, the weather the truck will actually drive through.
+- The selected route shows all its checkpoints; the other routes show only their checkpoints at Moderate or worse, so every route's risk is visible at a glance.
+- The default departure is the next whole hour on New York's clock: the earliest US clock, so it is never in the past at a US origin, and the first plan shows the weather coming now rather than tomorrow's.
 
 ### Hosting: one container on a home server
 
@@ -145,5 +148,5 @@ Items 3–6 are the task's order. No Travel goes first because a route with any 
 
 - Rounding groups values into buckets: 0.849 and 0.851 average risk do not tie although they are closer than 0.80 and 0.83.
 - Open-Meteo's free API is for non-commercial use, which fits this assessment.
-- Open-Meteo's free API counts every point in a request as one call, about 600 a minute per IP. A trip needing more than 500 weather cells (coast to coast at 10 mi: about 730) uses coarser cells (0.2°, then 0.4°), so nearby checkpoints share a forecast; checkpoints and ETAs stay every 10 mi. Several large trips planned in the same minute can still be refused, and the app then asks to try again in a minute.
+- Open-Meteo's free API counts every point in a request as one call, about 600 a minute per IP. Each trip asks for at most 300 points (two trips a minute fit): at most 180 for the checkpoints and the rest for the heatmap grid. A trip needing more checkpoint cells (coast to coast at 10 mi: about 730 of 0.1°) uses coarser ones (0.2°, 0.4°, …), so nearby checkpoints share a forecast; checkpoints and ETAs stay every N mi. The heatmap grid also gets coarser on long trips (1.5° coast to coast), so small storms blur. More than two trips in the same minute can still be refused, and the app then asks to try again in a minute.
 - The app is only up while the home server is on.

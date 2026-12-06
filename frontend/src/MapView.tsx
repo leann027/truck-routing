@@ -9,6 +9,7 @@ setWorkerUrl(workerUrl) // MapLibre 6 ships its worker as a separate module; Vit
 const STYLE = 'https://tiles.openfreemap.org/styles/positron' // nearly colorless: only routes and weather carry color
 const RECOMMENDED = '#0f6b45'
 const OTHER = '#7d8388'
+const HEAT_INTENSITY = 0.6 // calibrated so an even area at one level reaches density level / 4
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection
 
 interface Props {
@@ -31,15 +32,27 @@ function routeLines(plan: Plan): GeoJSON.FeatureCollection {
   }
 }
 
-function checkpointPoints(plan: Plan, index: number): GeoJSON.FeatureCollection {
+function checkpointPoints(plan: Plan): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
-    features: plan.routes[index].checkpoints.map((c) => ({
-      type: 'Feature',
-      properties: { ...c },
-      geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
-    })),
+    features: plan.routes.flatMap((route, index) =>
+      route.checkpoints.map((c) => ({
+        type: 'Feature' as const,
+        properties: { ...c, route: index },
+        geometry: { type: 'Point' as const, coordinates: [c.lon, c.lat] },
+      })),
+    ),
   }
+}
+
+/**
+ * Heatmap radius for a grid of `spacingDeg`: about 2.4 cells on screen at every zoom (a degree of longitude is
+ * 512 / 360 px at zoom 0 and doubles per level), so neighbouring cells blend and an area at one risk level
+ * reads as that level's color.
+ */
+function heatRadius(spacingDeg: number): ExpressionSpecification {
+  const atZoom0 = 2.4 * spacingDeg * (512 / 360)
+  return ['interpolate', ['exponential', 2], ['zoom'], 0, atZoom0, 16, atZoom0 * 2 ** 16]
 }
 
 export default function MapView({ plan, selected, hour, padding, formatTime, onSelect }: Props) {
@@ -68,13 +81,12 @@ export default function MapView({ plan, selected, hour, padding, formatTime, onS
         source: 'heat',
         paint: {
           'heatmap-weight': ['/', ['get', 'h0'], 4], // Low is 0: calm weather paints nothing
-          // Doubles per zoom level, so a cell keeps covering the same ground (about 1.2°, ~80 mi) at any zoom:
-          // the corridor's weather, not just the road's.
-          'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 3, 18, 10, 2304],
-          'heatmap-intensity': 0.35,
-          'heatmap-opacity': 0.8,
+          'heatmap-radius': heatRadius(0.5),
+          'heatmap-intensity': HEAT_INTENSITY,
+          'heatmap-opacity': 0.75,
+          // An area at one level has density level / 4 on the grid, so each level lands on its own color.
           'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'],
-            0, 'rgba(0,0,0,0)', 0.12, 'rgba(242,194,48,0.3)', 0.3, moderate, 0.55, high, 0.8, severe, 1, noTravel],
+            0, 'rgba(0,0,0,0)', 0.12, 'rgba(242,194,48,0)', 0.25, moderate, 0.5, high, 0.75, severe, 1, noTravel],
         },
       })
       map.addLayer({
@@ -97,6 +109,7 @@ export default function MapView({ plan, selected, hour, padding, formatTime, onS
         source: 'checkpoints',
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4, 10, 7],
+          'circle-opacity': 1,
           'circle-color': ['match', ['get', 'level'], 1, moderate, 2, high, 3, severe, 4, noTravel, '#ffffff'],
           'circle-stroke-color': ['case', ['==', ['get', 'level'], 0], RECOMMENDED, '#111111'],
           'circle-stroke-width': 2,
@@ -116,7 +129,7 @@ export default function MapView({ plan, selected, hour, padding, formatTime, onS
           .setLngLat(event.lngLat)
           .setHTML(
             `<strong>Mile ${Math.round(c.mile)} · ${LEVEL_LABELS[c.level]}</strong><br>` +
-              `ETA ${handlers.current.formatTime(c.eta)} (origin time)<br>` +
+              `${routeName(c.route)} · ETA ${handlers.current.formatTime(c.eta)} (origin time)<br>` +
               `Wind ${c.wind_mph} mph · Rain ${c.rain_in} in/h · Snow ${c.snow_in} in/h`,
           )
           .addTo(map)
@@ -132,18 +145,22 @@ export default function MapView({ plan, selected, hour, padding, formatTime, onS
     if (!map || !ready) return
     ;(map.getSource('heat') as GeoJSONSource).setData(plan ? plan.heatmap : EMPTY)
     ;(map.getSource('routes') as GeoJSONSource).setData(plan ? routeLines(plan) : EMPTY)
+    ;(map.getSource('checkpoints') as GeoJSONSource).setData(plan ? checkpointPoints(plan) : EMPTY)
     if (!plan) return
+    map.setPaintProperty('heat', 'heatmap-radius', heatRadius(plan.heatmap.spacing_deg))
     const bounds = new LngLatBounds()
     plan.routes.forEach((route) => route.checkpoints.forEach((c) => bounds.extend([c.lon, c.lat])))
     map.fitBounds(bounds, { padding, duration: 800 })
     // padding is read but not a dependency: the layout changing must not refit the map
   }, [plan, ready])
 
-  // A route picked: its checkpoints, and the line styles.
+  // A route picked: all its checkpoints; the others show only where the weather is a risk.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready || !plan) return
-    ;(map.getSource('checkpoints') as GeoJSONSource).setData(checkpointPoints(plan, selected))
+    const onSelected: ExpressionSpecification = ['==', ['get', 'route'], selected]
+    map.setFilter('checkpoints', ['any', onSelected, ['>=', ['get', 'level'], 1]])
+    map.setPaintProperty('checkpoints', 'circle-radius', ['interpolate', ['linear'], ['zoom'], 4, ['case', onSelected, 4, 3], 10, ['case', onSelected, 7, 5]])
     const isRecommended: ExpressionSpecification = ['==', ['get', 'index'], plan.recommended]
     const isSelected: ExpressionSpecification = ['==', ['get', 'index'], selected]
     map.setPaintProperty('routes', 'line-color', ['case', isRecommended, RECOMMENDED, OTHER])

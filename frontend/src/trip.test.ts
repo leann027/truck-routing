@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, originClock, formatMiles, recommendationReason, riskyMiles, worstLevelByHour, type Plan, type Route } from './trip'
+import { defaultDeparture, formatDuration, originClock, formatMiles, recommendationReason, riskyMiles, worstLevelByHour, type Plan, type Route } from './trip'
 
 function route(duration_s: number, high = 0, severe = 0, no_travel = 0): Route {
   return {
@@ -18,6 +18,7 @@ function plan(routes: Route[], recommended: number, cells: Record<string, number
     postpone: false,
     heatmap: {
       type: 'FeatureCollection',
+      spacing_deg: 0.5,
       features: cells.map((properties) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties })),
     },
   }
@@ -73,4 +74,13 @@ describe('origin clock', () => {
     expect(clock('2026-12-07T14:00:00+00:00')).toBe('Mon 8:00 AM')
     expect(clock('2026-12-08T04:37:00+00:00')).toBe('Mon 10:37 PM')
   })
+})
+
+it('the default departure is the next whole hour on the US east coast, so it is ahead at any US origin', () => {
+  // 23:05 UTC is 18:05 in New York (EST, UTC-5)
+  expect(defaultDeparture(new Date('2026-12-06T23:05:00Z'))).toBe('2026-12-06T19:00')
+  // 04:30 UTC is 23:30 the day before in New York: the next hour is midnight of the next day
+  expect(defaultDeparture(new Date('2026-12-07T04:30:00Z'))).toBe('2026-12-07T00:00')
+  // July: EDT, UTC-4
+  expect(defaultDeparture(new Date('2026-07-01T12:00:00Z'))).toBe('2026-07-01T09:00')
 })
