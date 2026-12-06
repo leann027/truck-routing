@@ -36,8 +36,7 @@ Evaluation: 40 % routes, weather, risk and recommendation logic · 40 % UI, map 
 
 ```mermaid
 flowchart LR
-    U[Browser<br/>React + MapLibre] -->|GET /api/geocode| D[Django]
-    U -->|POST /api/plan| D
+    U[Browser<br/>React + MapLibre] -->|POST /api/plan| D[Django]
     D -->|geocoding| HG[HERE Geocoding & Search]
     D -->|truck routes, alternatives=2| HR[HERE Routing v8]
     D -->|hourly wind, rain, showers, snowfall| OM[Open-Meteo]
@@ -51,12 +50,14 @@ sequenceDiagram
     participant H as HERE Routing
     participant W as Open-Meteo
     B->>D: origin, destination, departure, load (lb), interval (mi)
+    D->>H: geocode origin and destination
     D->>H: truck route, departure time, gross weight (kg)
     H-->>D: up to 3 routes (flexible polyline, durations)
     D->>D: checkpoints every N mi + destination, ETA at each
-    D->>W: hourly forecast for deduplicated cells, departure .. max(last ETA, departure + 48 h)
+    D->>D: weather cells for the checkpoints + an even grid within 100 mi of the routes (≤ 300 points)
+    D->>W: one hourly forecast request, departure .. max(last ETA, departure + 48 h)
     W-->>D: wind (mph), rain + showers, snowfall (in/h)
-    D->>D: risk per checkpoint, route summaries, recommendation, heatmap cells h0..h48
+    D->>D: risk per checkpoint, route summaries, recommendation, heatmap grid h0..h48
     D-->>B: one JSON response
     B->>B: slider changes the heatmap hour locally (no network)
 ```
@@ -66,7 +67,7 @@ The domain logic is plain Python with no Django and no network, so every rule is
 | Module | Responsibility |
 |---|---|
 | `backend/routing/risk.py` | Risk level of one checkpoint from wind, rain, snow and load |
-| `backend/routing/checkpoints.py` | Checkpoint miles, position, ETA, miles covered, forecast hour |
+| `backend/routing/checkpoints.py` | Checkpoint miles, position, ETA, miles covered, forecast hour, heatmap grid around the routes |
 | `backend/routing/recommend.py` | Route summary and best-route choice |
 
 ## Design decisions
@@ -77,11 +78,11 @@ HERE has a real `truck` transport mode that takes the vehicle weight, and `alter
 
 ### Weather: Open-Meteo
 
-No API key, many coordinates per request, `mph` and `inch` units, hourly data up to 16 days ahead. Rain is `rain + showers` (`rain` alone excludes convective showers); `precipitation` is not used because it includes snow. Wind is sustained `wind_speed_10m`, since the task says "Wind" with no mention of gusts. Points are deduplicated into 0.1° cells.
+No API key, many coordinates per request, `mph` and `inch` units, hourly data up to 16 days ahead. Rain is `rain + showers` (`rain` alone excludes convective showers); `precipitation` is not used because it includes snow. Wind is sustained `wind_speed_10m`, since the task says "Wind" with no mention of gusts. Checkpoints are deduplicated into 0.1° cells, and the heatmap grid is added to the same request (see Known limitations for the per-minute budget).
 
 ### Backend: plain Django
 
-Two endpoints with no persistence, so plain views returning `JsonResponse`: no Django REST Framework, no ORM, no admin. The HERE key stays on the server; the browser only calls `/api/*`.
+One API endpoint (`POST /api/plan`, plus `/health` for the container) and no persistence, so plain views returning `JsonResponse`: no Django REST Framework, no ORM, no admin. The HERE key stays on the server; the browser only calls `/api/*`.
 
 ### Frontend: React, Vite, TypeScript and MapLibre GL JS
 
