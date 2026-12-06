@@ -1,0 +1,23 @@
+# The build context is the repository root; the image needs only backend/ and frontend/ sources.
+.git
+.gitignore
+.github
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/.venv
+**/*.log
+.DS_Store
+**/Dockerfile*
+**/docker-compose*.yml
+**/compose*.yaml
+backend/tests
+backend/frontend_dist
+**/.pytest_cache
+docs
+notes
+.vscode
