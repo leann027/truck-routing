@@ -35,12 +35,15 @@ export interface Plan {
   routes: Route[]
   recommended: number
   postpone: boolean
-  heatmap: { type: 'FeatureCollection'; features: HeatCell[] }
+  heatmap: { type: 'FeatureCollection'; spacing_deg: number; features: HeatCell[] } // an even grid around the routes
 }
 
 export const SLIDER_HOURS = 48
 
 export const routeName = (index: number) => `Route ${'ABC'[index] ?? index + 1}`
+
+/** When the truck reaches the destination: the last checkpoint's ETA. */
+export const arrival = (route: Route) => route.checkpoints[route.checkpoints.length - 1].eta
 
 export const totalMiles = (route: Route) => LEVELS.reduce((sum, level) => sum + route.miles_by_level[level], 0)
 
@@ -90,4 +93,18 @@ export function originClock(plan: Plan, departureLocal: string) {
   const offset = new Date(departureLocal).getTime() - new Date(plan.routes[0].checkpoints[0].eta).getTime()
   return (utc: string | number) =>
     new Date(new Date(utc).getTime() + offset).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+}
+
+/**
+ * The next whole hour on New York's wall clock, as a datetime-local value. The east coast is the earliest US
+ * clock, so this hour is still ahead at any US origin, and the plan shows the weather coming now.
+ */
+export function defaultDeparture(now = new Date()) {
+  const next = new Date(now.getTime() + 3_600_000)
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+      .formatToParts(next)
+      .map((p) => [p.type, p.value]),
+  )
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`
 }

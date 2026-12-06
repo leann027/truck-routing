@@ -44,7 +44,8 @@ button.ghost { background: #fff; border: 2px solid var(--ink); border-radius: 6p
 .sign .take { font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
 .sign h2 { font-size: 44px; font-weight: 800; line-height: 1; margin: 6px 0 10px; }
 .sign p { font-size: 17px; line-height: 1.35; }
-.sign .facts { display: flex; gap: 18px; margin-top: 12px; font-size: 15px; }
+.sign .facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: 15px; }
+.sign .facts span { white-space: nowrap; }
 .sign.loading p { margin-top: 6px; }
 .progress { height: 6px; margin-top: 14px; border-radius: 3px; background: linear-gradient(90deg, transparent, #fff 50%, transparent) 0 0 / 40% 100% no-repeat, rgba(255,255,255,.25); animation: progress 1.2s linear infinite; }
 @keyframes progress { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }

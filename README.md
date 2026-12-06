@@ -11,7 +11,7 @@ A React + Django web app that helps a truck driver choose the safest of three ro
 3. It fetches the hourly Open-Meteo forecast for every checkpoint in one request and reads the hour closest to each ETA.
 4. Each checkpoint gets a risk level (Low, Moderate, High, Severe, No Travel) from the wind, rain and snow thresholds plus the load rules.
 5. The routes are ranked by No Travel, Severe and High miles, then average risk, then travel time; the winner is shown as a road sign with the reason in one line ("Avoids 160 mi of high-risk weather on Route A, for 45 min more").
-6. The map shows all routes, the checkpoints of the selected route colored by risk (tap one for its ETA and weather), and a weather heatmap of the corridor with a 0–48 hour slider. Moving the slider never calls the network: each heatmap cell already carries its risk for every hour.
+6. The map shows all routes, the checkpoints colored by risk (all of the selected route's, and the other routes' risky ones; tap one for its ETA and weather), and a weather heatmap of an even grid within 100 mi of the routes with a 0–48 hour slider. Moving the slider never calls the network: each heatmap cell already carries its risk for every hour.
 
 If every route crosses No Travel weather, the app suggests leaving later. If HERE finds fewer than 3 routes, it says so.
 
@@ -59,7 +59,7 @@ cd frontend && npm install && npm run dev                    # app on :5173, pro
 ## Tests
 
 ```bash
-cd backend && uv run pytest -q    # 106 tests: rules, checkpoints, recommendation, providers, API
+cd backend && uv run pytest -q    # 116 tests: rules, checkpoints, recommendation, providers, API
 cd frontend && npm test           # Vitest: formatting, recommendation reason, origin clock
 ```
 
@@ -73,4 +73,4 @@ Backend tests never reach the network: `tests/conftest.py` refuses any provider 
 { "origin": "Chicago, IL", "destination": "Denver, CO", "departure": "2026-12-07T08:00", "load_lb": 35000, "interval_mi": 25 }
 ```
 
-Returns `routes` (HERE polyline, duration, average risk, miles by level, checkpoints with ETA, weather and level), `recommended` (index), `postpone` (bool) and `heatmap` (GeoJSON points with `h0`…`h48` risk levels). Invalid input answers 400 and a provider failure 502, both with an `error` message for the user.
+Returns `routes` (HERE polyline, duration, average risk, miles by level, checkpoints with ETA, weather and level), `recommended` (index), `postpone` (bool) and `heatmap` (GeoJSON grid points with `h0`…`h48` risk levels, plus the grid's `spacing_deg`). Invalid input answers 400 and a provider failure 502, both with an `error` message for the user.
